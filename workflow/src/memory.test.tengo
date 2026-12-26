@@ -1,0 +1,37 @@
+test := import("@platforma-sdk/workflow-tengo:test")
+units := import("@platforma-sdk/workflow-tengo:units")
+fallback := import("@platforma-sdk/workflow-tengo:exec.fallback")
+memory := import(":memory")
+
+TestCorrection := func() {
+	test.isEqual(2, memory.correction({rows: 0, cells: 0, genes: 0}, 1))
+	// Sparse counts are dominated by the dense pivot.
+	test.isEqual(16, memory.correction({rows: 1200000, cells: 12000, genes: 24000}, 2))
+	// The long-format merge dominates a densely populated matrix.
+	dense := {rows: 100000000, cells: 100000, genes: 1000}
+	test.isEqual(59, memory.correction(dense, 1))
+	test.isEqual(59, memory.correction(dense, 2))
+	test.isEqual(68, memory.correction(dense, 8))
+}
+
+TestPCA := func() {
+	test.isEqual(3, memory.pca(200))
+	test.isEqual(17, memory.pca(100000))
+	test.isEqual(146, memory.pca(1000000))
+}
+
+TestRetryRequests := func() {
+	for queue in ["light", "heavy"] {
+		for enabled in [false, true] {
+			cmd := memory.commandForQueue(queue, 1, 3, func(requested) {
+				test.isEqual(queue, requested)
+				return enabled
+			})
+			for i, factor in (enabled ? [1, 2, 4] : [1]) {
+				if i > 0 { cmd = cmd._fallbackEntries().OOM[0].builder }
+				test.isEqual(factor * 3 * units.GiB, fallback.ramBytes(cmd._ramRequest()))
+			}
+			test.isTrue(is_undefined(cmd._fallbackEntries()))
+		}
+	}
+}

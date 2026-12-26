@@ -1,0 +1,50 @@
+pt := import("@platforma-sdk/workflow-tengo:pt")
+ll := import("@platforma-sdk/workflow-tengo:ll")
+units := import("@platforma-sdk/workflow-tengo:units")
+exportUtil := import("@platforma-sdk/workflow-tengo:pframes.export-util")
+
+label := func(spec) {
+	value := spec.annotations["pl7.app/label"]
+	ll.assert(is_string(value) && value != "", "Missing export label: %v", spec)
+	return value
+}
+
+// Match xsv.exportFrame's full join and labeled headers. Use PTabler directly
+// so the counts export can emit statistics and both exports can retry.
+rows := func(wf, columns) {
+	entries := []
+	raw := []
+	for i, col in columns {
+		entries = append(entries, pt.p.column(string(i), {spec: col.spec, data: col.data}))
+		raw = append(raw, {frameKey: string(i), spec: col.spec})
+	}
+	selectors := exportUtil.buildExportSelectors(raw, {
+		axisLabel: label,
+		columnLabel: func(col) { return label(col.spec) }
+	})
+	return wf.frame(pt.p.full(entries...)).select(pt.sc.numeric(), pt.sc.string()).select(selectors.columnSelectors...)
+}
+
+covariates := func(columns) {
+	wf := pt.workflow().cpu(1).memIntercept(2 * units.GiB).memFloor(2 * units.GiB).memSlope(0)
+	rows(wf, columns).save("metadata.csv")
+	return wf.run().getFile("metadata.csv")
+}
+
+counts := func(column) {
+	// Keep the original 32 GiB floor on queues without resource formulas.
+	wf := pt.workflow().cpu(4).memIntercept(2 * units.GiB).memFloor(32 * units.GiB).memSlope(416)
+	df := rows(wf, [column])
+	df.save("rawCounts.parquet")
+	// Barcodes may be reused across samples. Count pairs as in the pandas pivot.
+	barcode := label(column.spec.axesSpec[1])
+	cells := df.select(pt.col("Sample"), pt.col(barcode)).unique().select(pt.col("Sample").count().alias("cells"))
+	df.select(
+		pt.col("Ensembl Id").count().alias("rows"),
+		pt.col("Ensembl Id").nUnique().alias("genes")
+	).join(cells, {how: "cross"}).saveContent("dimensions.ndjson")
+	result := wf.run()
+	return {file: result.getFile("rawCounts.parquet"), dimensions: result.getFileContent("dimensions.ndjson")}
+}
+
+export {counts: counts, covariates: covariates}

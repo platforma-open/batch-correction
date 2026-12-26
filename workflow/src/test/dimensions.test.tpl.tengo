@@ -1,0 +1,8 @@
+self := import("@platforma-sdk/workflow-tengo:tpl")
+tables := import(":export")
+
+self.defineOutputs("dimensions")
+self.body(func(inputs) {
+	result := tables.counts({spec: inputs.spec, data: inputs.counts})
+	return {dimensions: result.dimensions}
+})

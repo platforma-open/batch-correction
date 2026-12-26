@@ -52,7 +52,7 @@
       "support": "mailto:support@milaboratories.com",
       "description": "Performs batch correction (ComBat & Harmony) on single-cell RNA-seq data.",
       "longDescription": "file:../docs/description.md",
-      "changelog": "file:../CHANGELOG.md",
+      "changelog": "file:CHANGELOG.md",
       "tags": [
         "RNA-seq",
         "downstream",
