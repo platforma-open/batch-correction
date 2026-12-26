@@ -1,0 +1,36 @@
+math := import("math")
+units := import("@platforma-sdk/workflow-tengo:units")
+exec := import("@platforma-sdk/workflow-tengo:exec")
+limits := import("@platforma-sdk/workflow-tengo:exec.limits")
+
+// The long-format merge and dense pivot peak at different times. Budget for
+// the larger peak, plus two pointer arrays per additional metadata column.
+correction := func(dims, covariates) {
+	rows := float(dims.rows)
+	dense := float(dims.cells) * float(dims.genes)
+	peak := math.max(608 * rows, 336 * rows + 50 * dense)
+	extra := 16 * math.max(0, covariates - 2) * rows
+	return 2 + int(math.ceil((peak + extra) / units.GiB))
+}
+
+// Harmony writes 100 principal components per cell in long format.
+pca := func(cells) {
+	return 2 + int(math.ceil(float(cells) * 100 * 1536 / units.GiB))
+}
+
+commandForQueue := func(queue, cpu, gib, canRetry) {
+	cmd := exec.builder().setQueue(queue).cpu(cpu).mem(string(gib) + "GiB")
+	if canRetry(queue) {
+		cmd.oomRetry()
+	}
+	return cmd
+}
+
+export {
+	correction: correction,
+	pca: pca,
+	command: func(queue, cpu, gib) {
+		return commandForQueue(queue, cpu, gib, limits.oomFallbacksSupported)
+	},
+	commandForQueue: commandForQueue
+}
